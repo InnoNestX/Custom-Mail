@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worker::kv::KvStore;
+use crate::redis_store::UpstashStore;
 
 pub const MAX_LOGIN_ATTEMPTS: u32 = 3;
 pub const LOGIN_LOCKOUT_SEC: u64 = 15 * 60;
@@ -81,13 +81,13 @@ fn parse_record(raw: Option<String>) -> LoginGuardRecord {
     serde_json::from_str(&raw).unwrap_or_default()
 }
 
-pub async fn check_login_allowed(kv: &KvStore, ip: &str) -> Result<LoginGuardStatus, String> {
+pub async fn check_login_allowed(kv: &UpstashStore, ip: &str) -> Result<LoginGuardStatus, String> {
     let key = guard_key(ip).await;
     let record = parse_record(kv.get(&key).text().await.map_err(|e| format!("{e:?}"))?);
     Ok(status_from_record(&record))
 }
 
-pub async fn record_login_failure(kv: &KvStore, ip: &str) -> Result<LoginGuardStatus, String> {
+pub async fn record_login_failure(kv: &UpstashStore, ip: &str) -> Result<LoginGuardStatus, String> {
     let key = guard_key(ip).await;
     let mut record = parse_record(kv.get(&key).text().await.map_err(|e| format!("{e:?}"))?);
 
@@ -143,7 +143,7 @@ pub async fn record_login_failure(kv: &KvStore, ip: &str) -> Result<LoginGuardSt
     })
 }
 
-pub async fn clear_login_failures(kv: &KvStore, ip: &str) -> Result<(), String> {
+pub async fn clear_login_failures(kv: &UpstashStore, ip: &str) -> Result<(), String> {
     let key = guard_key(ip).await;
     kv.delete(&key).await.map_err(|e| format!("{e:?}"))
 }

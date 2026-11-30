@@ -5,6 +5,7 @@ mod history;
 mod login_guard;
 mod markdown;
 mod plugins;
+mod redis_store;
 mod sessions;
 mod ui;
 
@@ -80,7 +81,7 @@ fn timing_safe_eq(a: &str, b: &str) -> bool {
     out == 0
 }
 
-fn secret_or_var(env: &Env, name: &str) -> String {
+pub(crate) fn secret_or_var(env: &Env, name: &str) -> String {
     env.secret(name)
         .map(|s| s.to_string())
         .or_else(|_| env.var(name).map(|v| v.to_string()))
@@ -118,7 +119,7 @@ fn provider_secrets(env: &Env, cfg: &config::MailConfig) -> ProviderSecrets {
     }
 }
 
-async fn require_auth(req: &Request, kv: &kv::KvStore) -> std::result::Result<(), String> {
+async fn require_auth(req: &Request, kv: &redis_store::UpstashStore) -> std::result::Result<(), String> {
     let token = read_session_token(req.headers().get("Cookie").ok().flatten().as_deref());
     let Some(token) = token else {
         return Err("Unauthorized".into());
@@ -184,7 +185,7 @@ async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return html(render_app_html(&cfg, &from_name, &from_email), "no-store");
     }
 
-    let kv = env.kv("MAIL_LOG_KV")?;
+    let kv = redis_store::UpstashStore::from_env(&env);
     let admin_password = secret_or_var(&env, "ADMIN_PASSWORD");
     let mail_secrets = provider_secrets(&env, &cfg);
     let provider_id = ProviderId::parse(&cfg.plugins.provider);
