@@ -124,18 +124,12 @@ pub async fn append_send_log(kv: &UpstashStore, entry: NewLog<'_>) -> Result<Sen
 }
 
 pub async fn list_send_logs(kv: &UpstashStore, limit: usize) -> Result<Vec<SendLogSummary>, String> {
-    let ids = read_index(kv).await?;
-    let take = ids.into_iter().take(limit.min(100));
+    let ids: Vec<String> = read_index(kv).await?.into_iter().take(limit.min(100)).collect();
+    // 一次 MGET 取齐所有日志，替代过去逐条 GET 的 N+1 读取（顺序即索引顺序，最新在前）。
+    let keys: Vec<String> = ids.iter().map(|id| format!("log:{id}")).collect();
+    let raws = kv.mget(&keys).await.map_err(|e| format!("{e:?}"))?;
     let mut out = Vec::new();
-    for id in take {
-        let Some(raw) = kv
-            .get(&format!("log:{id}"))
-            .text()
-            .await
-            .map_err(|e| format!("{e:?}"))?
-        else {
-            continue;
-        };
+    for raw in raws.into_iter().flatten() {
         if let Ok(e) = serde_json::from_str::<SendLogEntry>(&raw) {
             out.push(SendLogSummary {
                 id: e.id,

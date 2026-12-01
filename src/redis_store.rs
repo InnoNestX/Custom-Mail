@@ -36,11 +36,11 @@ impl UpstashStore {
         !self.url.is_empty() && !self.token.is_empty()
     }
 
-    /// Runs one Redis command via the Upstash REST API, returning the `result`
-    /// field as text (None for a nil reply). A no-op when unconfigured.
-    async fn command(&self, args: &[&str]) -> Result<Option<String>, UpstashError> {
+    /// Runs one Redis command via the Upstash REST API, returning the raw `result`
+    /// field (Null for a nil reply, and Null when unconfigured).
+    async fn command_value(&self, args: &[&str]) -> Result<serde_json::Value, UpstashError> {
         if !self.enabled() {
-            return Ok(None);
+            return Ok(serde_json::Value::Null);
         }
         let body = serde_json::to_string(args).map_err(|e| UpstashError(format!("{e:?}")))?;
         let headers = Headers::new();
@@ -67,10 +67,40 @@ impl UpstashStore {
         }
         let value: serde_json::Value =
             serde_json::from_str(&text).map_err(|e| UpstashError(format!("{e:?}")))?;
-        match value.get("result") {
-            None | Some(serde_json::Value::Null) => Ok(None),
-            Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
-            Some(other) => Ok(Some(other.to_string())),
+        Ok(value.get("result").cloned().unwrap_or(serde_json::Value::Null))
+    }
+
+    /// Runs one Redis command, returning the `result` as text (None for a nil
+    /// reply). A no-op when unconfigured.
+    async fn command(&self, args: &[&str]) -> Result<Option<String>, UpstashError> {
+        match self.command_value(args).await? {
+            serde_json::Value::Null => Ok(None),
+            serde_json::Value::String(s) => Ok(Some(s)),
+            other => Ok(Some(other.to_string())),
+        }
+    }
+
+    /// MGET several keys in one round trip — one entry per key, None for a
+    /// nil/missing value. Replaces an N+1 loop of GETs with a single command.
+    pub async fn mget(&self, keys: &[String]) -> Result<Vec<Option<String>>, UpstashError> {
+        if keys.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut args: Vec<&str> = Vec::with_capacity(keys.len() + 1);
+        args.push("MGET");
+        for key in keys {
+            args.push(key.as_str());
+        }
+        match self.command_value(&args).await? {
+            serde_json::Value::Array(items) => Ok(items
+                .into_iter()
+                .map(|item| match item {
+                    serde_json::Value::Null => None,
+                    serde_json::Value::String(s) => Some(s),
+                    other => Some(other.to_string()),
+                })
+                .collect()),
+            _ => Ok(vec![None; keys.len()]),
         }
     }
 
