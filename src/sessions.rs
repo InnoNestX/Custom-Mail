@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use worker::kv::KvStore;
+use crate::redis_store::UpstashStore;
 
 pub const SESSION_COOKIE: &str = "xxm_session";
 pub const SESSION_TTL_SEC: u64 = 60 * 60 * 24;
@@ -54,7 +54,7 @@ pub fn clear_session_cookie_header() -> String {
     format!("{SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0")
 }
 
-pub async fn revoke_all_sessions(kv: &KvStore) -> Result<(), String> {
+pub async fn revoke_all_sessions(kv: &UpstashStore) -> Result<(), String> {
     let tokens = parse_registry(kv.get(REGISTRY_KEY).text().await.map_err(|e| format!("{e:?}"))?);
     for token in tokens {
         kv.delete(&session_key(&token))
@@ -65,7 +65,7 @@ pub async fn revoke_all_sessions(kv: &KvStore) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn revoke_session(kv: &KvStore, token: &str) -> Result<(), String> {
+pub async fn revoke_session(kv: &UpstashStore, token: &str) -> Result<(), String> {
     if token.is_empty() {
         return Ok(());
     }
@@ -88,7 +88,7 @@ pub async fn revoke_session(kv: &KvStore, token: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn create_session(kv: &KvStore) -> Result<(String, String), String> {
+pub async fn create_session(kv: &UpstashStore) -> Result<(String, String), String> {
     revoke_all_sessions(kv).await?;
     let token = random_hex(32)?;
     let now = js_sys_now_ms();
@@ -115,7 +115,7 @@ pub async fn create_session(kv: &KvStore) -> Result<(String, String), String> {
     Ok((token, expires_at))
 }
 
-pub async fn validate_session(kv: &KvStore, token: &str) -> Result<bool, String> {
+pub async fn validate_session(kv: &UpstashStore, token: &str) -> Result<bool, String> {
     if token.is_empty() {
         return Ok(false);
     }

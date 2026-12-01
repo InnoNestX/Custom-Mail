@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use worker::kv::KvStore;
+use crate::redis_store::UpstashStore;
 
 use crate::sessions::random_hex;
 
@@ -59,7 +59,7 @@ fn preview_body(body: &str) -> String {
     }
 }
 
-async fn read_index(kv: &KvStore) -> Result<Vec<String>, String> {
+async fn read_index(kv: &UpstashStore) -> Result<Vec<String>, String> {
     let Some(raw) = kv.get(INDEX_KEY).text().await.map_err(|e| format!("{e:?}"))? else {
         return Ok(vec![]);
     };
@@ -79,7 +79,7 @@ pub struct NewLog<'a> {
     pub error: Option<&'a str>,
 }
 
-pub async fn append_send_log(kv: &KvStore, entry: NewLog<'_>) -> Result<SendLogEntry, String> {
+pub async fn append_send_log(kv: &UpstashStore, entry: NewLog<'_>) -> Result<SendLogEntry, String> {
     let body: String = entry.body.chars().take(MAX_BODY_CHARS).collect();
     let record = SendLogEntry {
         id: random_hex(12)?,
@@ -123,7 +123,7 @@ pub async fn append_send_log(kv: &KvStore, entry: NewLog<'_>) -> Result<SendLogE
     Ok(record)
 }
 
-pub async fn list_send_logs(kv: &KvStore, limit: usize) -> Result<Vec<SendLogSummary>, String> {
+pub async fn list_send_logs(kv: &UpstashStore, limit: usize) -> Result<Vec<SendLogSummary>, String> {
     let ids = read_index(kv).await?;
     let take = ids.into_iter().take(limit.min(100));
     let mut out = Vec::new();
@@ -154,7 +154,7 @@ pub async fn list_send_logs(kv: &KvStore, limit: usize) -> Result<Vec<SendLogSum
     Ok(out)
 }
 
-pub async fn get_send_log(kv: &KvStore, id: &str) -> Result<Option<SendLogEntry>, String> {
+pub async fn get_send_log(kv: &UpstashStore, id: &str) -> Result<Option<SendLogEntry>, String> {
     if id.is_empty() {
         return Ok(None);
     }

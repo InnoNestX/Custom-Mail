@@ -12,12 +12,6 @@
   "build": {
     "command": "worker-build --release --no-panic-recovery"
   },
-  "kv_namespaces": [
-    {
-      "binding": "MAIL_LOG_KV",
-      "id": "ca98c93d63244fd59b8d1a6203561f12"
-    }
-  ],
   "routes": [
     {
       "pattern": "mail.xuxuclassmate.com",
